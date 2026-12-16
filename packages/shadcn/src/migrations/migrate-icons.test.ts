@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest"
+import { promises as fs } from "fs"
+import { describe, expect, it, vi } from "vitest"
 
 import { migrateIconsFile, migrateIconsFileWithReport } from "./migrate-icons"
 
@@ -538,5 +539,36 @@ describe("migrateIconsFile (cross-library)", () => {
               )
             }"
     `)
+  })
+
+  it("should not create temp directories when migrating icons", async () => {
+    const mkdtempSpy = vi.spyOn(fs, "mkdtemp")
+    const input = `
+      import { Check } from "lucide-react"
+
+      export function Component() {
+        return <Check className="size-4" />
+      }`
+
+    try {
+      const result = await migrateIconsFileWithReport(
+        input,
+        "lucide",
+        "tabler",
+        FULL_MAPPING
+      )
+
+      expect(mkdtempSpy).not.toHaveBeenCalled()
+      expect(result.skipped).toEqual([])
+      expect(result.content).toMatchInlineSnapshot(`
+        "import { IconCheck } from "@tabler/icons-react";
+
+                    export function Component() {
+                return <IconCheck className="size-4" />
+              }"
+      `)
+    } finally {
+      mkdtempSpy.mockRestore()
+    }
   })
 })

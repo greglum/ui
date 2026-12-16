@@ -1,6 +1,4 @@
-import { randomBytes } from "crypto"
 import { promises as fs } from "fs"
-import { tmpdir } from "os"
 import path from "path"
 import {
   getIconModuleSpecifier,
@@ -319,16 +317,12 @@ export async function migrateIconsFileWithReport(
   const reverseIndex = buildReverseIconIndex(iconsMapping, sourceLibraryName)
   const skipped: SkippedIcon[] = []
 
-  const dir = await fs.mkdtemp(path.join(tmpdir(), "shadcn-"))
   const project = new Project({
+    useInMemoryFileSystem: true,
     compilerOptions: {},
   })
 
-  const tempFile = path.join(
-    dir,
-    `shadcn-icons-${randomBytes(4).toString("hex")}.tsx`
-  )
-  const sourceFile = project.createSourceFile(tempFile, content, {
+  const sourceFile = project.createSourceFile("shadcn-icons.tsx", content, {
     scriptKind: ScriptKind.TSX,
   })
 
