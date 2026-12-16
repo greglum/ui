@@ -1,5 +1,11 @@
+import { promises as fs } from "fs"
+import { tmpdir } from "os"
+import path from "path"
+import { type Config } from "@shadcn/registry/internal/get-config"
 import { transformDirection } from "@shadcn/registry/internal/transformers/transform-rtl"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+
+import { migrateRtl } from "./migrate-rtl"
 
 describe("migrateRtl", () => {
   describe("transformDirection", () => {
@@ -120,6 +126,73 @@ export function Component() {
       expect(result).toContain("rtl:rotate-180")
       expect(result).toContain("size-4")
       expect(result).not.toContain("cn-rtl-flip")
+    })
+  })
+
+  describe("style propagation", () => {
+    let cwd: string
+    let uiDir: string
+
+    beforeEach(async () => {
+      cwd = await fs.mkdtemp(path.join(tmpdir(), "shadcn-rtl-migrate-"))
+      uiDir = path.join(cwd, "components", "ui")
+      await fs.mkdir(uiDir, { recursive: true })
+    })
+
+    afterEach(async () => {
+      await fs.rm(cwd, { recursive: true, force: true })
+    })
+
+    async function writeFixture(style: string) {
+      await fs.writeFile(
+        path.join(cwd, "components.json"),
+        JSON.stringify({ style, rtl: false }, null, 2)
+      )
+      await fs.writeFile(
+        path.join(uiDir, "menu.tsx"),
+        `import * as React from "react"
+
+export function Menu() {
+  return (
+    <>
+      <ContextMenuContent side="right" />
+      <DropdownMenuSubContent side="left" />
+    </>
+  )
+}
+`
+      )
+
+      return {
+        style,
+        resolvedPaths: {
+          cwd,
+          ui: uiDir,
+        },
+      } as Config
+    }
+
+    it("passes config.style to transformDirection for ui-sdk styles", async () => {
+      const config = await writeFixture("ui-sdk-nova")
+
+      await migrateRtl(config, { yes: true })
+
+      const migrated = await fs.readFile(path.join(uiDir, "menu.tsx"), "utf-8")
+      expect(migrated).toContain('<ContextMenuContent side="end" />')
+      expect(migrated).toContain('<DropdownMenuSubContent side="start" />')
+      expect(migrated).not.toContain("inline-")
+    })
+
+    it("keeps inline side mappings for non-ui-sdk styles", async () => {
+      const config = await writeFixture("radix-nova")
+
+      await migrateRtl(config, { yes: true })
+
+      const migrated = await fs.readFile(path.join(uiDir, "menu.tsx"), "utf-8")
+      expect(migrated).toContain('<ContextMenuContent side="inline-end" />')
+      expect(migrated).toContain(
+        '<DropdownMenuSubContent side="inline-start" />'
+      )
     })
   })
 })

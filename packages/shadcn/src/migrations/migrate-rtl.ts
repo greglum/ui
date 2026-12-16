@@ -130,7 +130,9 @@ export async function migrateRtl(
 
       const filePath = path.join(basePath, file)
       const content = await fs.readFile(filePath, "utf-8")
-      const transformed = await transformDirection(content, true)
+      const transformed = await transformDirection(content, true, {
+        style: config.style,
+      })
 
       // Only write if content changed.
       if (transformed !== content) {
