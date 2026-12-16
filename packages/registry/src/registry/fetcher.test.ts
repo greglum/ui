@@ -169,8 +169,38 @@ describe("fetchRegistry", () => {
     )
   })
 
-  it("should handle network errors", async () => {
+  it("should retry after a network error", async () => {
     await expect(fetchRegistry(["error.json"])).rejects.toThrow()
+
+    server.use(
+      http.get(`${REGISTRY_URL}/error.json`, () =>
+        HttpResponse.json({ name: "recovered" })
+      )
+    )
+
+    await expect(fetchRegistry(["error.json"])).resolves.toEqual([
+      { name: "recovered" },
+    ])
+  })
+
+  it.each([
+    ["non-JSON", "<html>Not found</html>", undefined],
+    ["empty", null, undefined],
+    ["malformed JSON", "{", undefined],
+    ["JSON without detail or message", '{"error":"Not found"}', "[Not found]"],
+  ])("should handle a %s error body", async (_label, body, cause) => {
+    server.use(
+      http.get(`${REGISTRY_URL}/not-found.json`, () => {
+        return new HttpResponse(body, {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        })
+      })
+    )
+
+    const result = fetchRegistry(["not-found.json"])
+    await expect(result).rejects.toBeInstanceOf(RegistryNotFoundError)
+    await expect(result).rejects.toHaveProperty("cause", cause)
   })
 
   it("should fetch registry data", async () => {
@@ -185,18 +215,12 @@ describe("fetchRegistry", () => {
     })
   })
 
-  it("should use cache for subsequent requests", async () => {
+  it("should share in-flight requests and cache successful responses", async () => {
     const paths = ["styles/new-york/button.json"]
     let fetchCount = 0
 
-    // Clear any existing cache before test
-    clearRegistryCache()
-
-    // Define the handler with counter before making requests
     server.use(
-      http.get(`${REGISTRY_URL}/styles/new-york/button.json`, async () => {
-        // Add a small delay to simulate network latency
-        await new Promise((resolve) => setTimeout(resolve, 10))
+      http.get(`${REGISTRY_URL}/styles/new-york/button.json`, () => {
         fetchCount++
         return HttpResponse.json({
           name: "button",
@@ -213,23 +237,17 @@ describe("fetchRegistry", () => {
       })
     )
 
-    // First request
-    const result1 = await fetchRegistry(paths)
+    const [result1, result2] = await Promise.all([
+      fetchRegistry(paths),
+      fetchRegistry(paths),
+    ])
     expect(fetchCount).toBe(1)
     expect(result1).toHaveLength(1)
     expect(result1[0]).toMatchObject({ name: "button" })
+    expect(result2).toEqual(result1)
 
-    // Second request - should use cache
-    const result2 = await fetchRegistry(paths)
-    expect(fetchCount).toBe(1) // Should still be 1
-    expect(result2).toHaveLength(1)
-    expect(result2[0]).toMatchObject({ name: "button" })
-
-    // Third request - double check cache
-    const result3 = await fetchRegistry(paths)
-    expect(fetchCount).toBe(1) // Should still be 1
-    expect(result3).toHaveLength(1)
-    expect(result3[0]).toMatchObject({ name: "button" })
+    await expect(fetchRegistry(paths)).resolves.toEqual(result1)
+    expect(fetchCount).toBe(1)
   })
 
   it("should handle multiple paths", async () => {

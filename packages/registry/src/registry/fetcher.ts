@@ -62,7 +62,8 @@ export async function fetchRegistry(
           if (
             response.headers.get("content-type")?.includes("application/json")
           ) {
-            const json = await response.json()
+            // Use the HTTP status when the error body cannot be parsed.
+            const json = await response.json().catch(() => undefined)
             const parsed = z
               .object({
                 // RFC 7807.
@@ -79,7 +80,10 @@ export async function fetchRegistry(
               messageFromServer = parsed.data.detail || parsed.data.message
 
               if (parsed.data.error) {
-                messageFromServer = `[${parsed.data.error}] ${messageFromServer}`
+                const label = `[${parsed.data.error}]`
+                messageFromServer = messageFromServer
+                  ? `${label} ${messageFromServer}`
+                  : label
               }
             }
           }
@@ -109,7 +113,14 @@ export async function fetchRegistry(
       if (options.useCache) {
         registryCache.set(cacheKey, fetchPromise)
       }
-      return fetchPromise
+      try {
+        return await fetchPromise
+      } catch (error) {
+        if (registryCache.get(cacheKey) === fetchPromise) {
+          registryCache.delete(cacheKey)
+        }
+        throw error
+      }
     })
   )
 
